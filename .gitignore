@@ -27,3 +27,7 @@ apps/web/test-results/
 
 # Filled-in production environment files
 infrastructure/env/*.env
+
+# Vercel CLI local state and build output
+.vercel/
+**/.vercel/
