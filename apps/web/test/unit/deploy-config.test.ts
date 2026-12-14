@@ -12,12 +12,7 @@ function check(contents: string) {
   writeFileSync(file, contents);
   const result = spawnSync(
     "node",
-    [
-      "--experimental-strip-types",
-      "--no-warnings",
-      "scripts/check-production-env.mjs",
-      file,
-    ],
+    ["--experimental-strip-types", "--no-warnings", "scripts/check-production-env.mjs", file],
     { cwd: root, encoding: "utf8" },
   );
   return { code: result.status, out: result.stdout + result.stderr };
@@ -54,25 +49,18 @@ describe("pnpm env:check-production", () => {
         "\nS3_SECRET_ACCESS_KEY=__SET_ME__\nDATABASE_URL=\n",
     );
     expect(result.code).toBe(1);
-    expect(result.out).toContain(
-      "S3_SECRET_ACCESS_KEY still has a placeholder",
-    );
+    expect(result.out).toContain("S3_SECRET_ACCESS_KEY still has a placeholder");
     expect(result.out).toMatch(/DATABASE_URL/);
     expect(result.out).not.toContain("__SET_ME__");
   });
 
   it("requires APP_ENV=production", () => {
-    expect(
-      check(complete.replace("APP_ENV=production", "APP_ENV=development")).code,
-    ).toBe(1);
+    expect(check(complete.replace("APP_ENV=production", "APP_ENV=development")).code).toBe(1);
   });
 });
 
 describe("shipped environment templates", () => {
-  const webTemplate = readFileSync(
-    path.join(root, "infrastructure/env/web.env.example"),
-    "utf8",
-  );
+  const webTemplate = readFileSync(path.join(root, "infrastructure/env/web.env.example"), "utf8");
 
   it("only the placeholders stop the web template from passing", () => {
     const filled = webTemplate.replace(/__[A-Z_]+__/g, "x1");
@@ -89,88 +77,47 @@ describe.skipIf(!hasCompose)("production compose file", () => {
     for (const name of ["web", "processor"]) {
       writeFileSync(path.join(folder, `${name}.env`), "X=1\n");
     }
-    const text = readFileSync(
-      path.join(root, "compose.production.yaml"),
-      "utf8",
-    ).replaceAll("infrastructure/env/", `${folder}/`);
+    const text = readFileSync(path.join(root, "compose.production.yaml"), "utf8").replaceAll(
+      "infrastructure/env/",
+      `${folder}/`,
+    );
     const file = path.join(folder, "compose.yaml");
     writeFileSync(file, text);
     const rendered = JSON.parse(
-      execFileSync(
-        "docker",
-        [
-          "compose",
-          "-f",
-          file,
-          "--profile",
-          "web",
-          "--profile",
-          "tools",
-          "config",
-          "--format",
-          "json",
-        ],
-        {
-          cwd: root,
-          encoding: "utf8",
-        },
-      ),
+      execFileSync("docker", ["compose", "-f", file, "--profile", "web", "--profile", "tools", "config", "--format", "json"], {
+        cwd: root,
+        encoding: "utf8",
+      }),
     );
-    expect(Object.keys(rendered.services).sort()).toEqual([
-      "migrate",
-      "processor",
-      "storage-setup",
-      "web",
-    ]);
+    expect(Object.keys(rendered.services).sort()).toEqual(["migrate", "processor", "storage-setup", "web"]);
     expect(rendered.services.processor.ports).toBeUndefined();
     expect(rendered.services.processor.restart).toBe("unless-stopped");
     expect(rendered.services.processor.stop_grace_period).toBe("2m0s");
-    expect(rendered.services.processor.healthcheck.test.join(" ")).toContain(
-      "/health/ready",
-    );
+    expect(rendered.services.processor.healthcheck.test.join(" ")).toContain("/health/ready");
   });
 });
 
 describe("Vercel project configuration (vercel.json)", () => {
-  const config = JSON.parse(
-    readFileSync(path.join(root, "vercel.json"), "utf8"),
-  ) as {
-    services: Record<
-      string,
-      { root: string; bindings?: { service: string; env: string }[] }
-    >;
-    daemons: Record<
-      string,
-      { root: string; entrypoint: string; instances: object }
-    >;
+  const config = JSON.parse(readFileSync(path.join(root, "vercel.json"), "utf8")) as {
+    services: Record<string, { root: string; bindings?: { service: string }[] }>;
+    daemons?: Record<string, { root: string; entrypoint: string }>;
     rewrites: { source: string; destination: { service: string } }[];
     crons?: { path: string }[];
     [key: string]: unknown;
   };
+  const buildKeys = ["framework", "installCommand", "buildCommand", "functions", "outputDirectory"];
 
   it("keeps build and runtime keys inside the service, as services mode requires", () => {
-    for (const key of [
-      "framework",
-      "installCommand",
-      "buildCommand",
-      "functions",
-      "outputDirectory",
-    ]) {
-      expect(config, key).not.toHaveProperty(key);
-    }
+    for (const key of buildKeys) expect(config, key).not.toHaveProperty(key);
   });
 
   it("points every service and daemon at a real folder", () => {
-    for (const item of [
-      ...Object.values(config.services),
-      ...Object.values(config.daemons),
-    ]) {
+    const items = [...Object.values(config.services), ...Object.values(config.daemons ?? {})];
+    for (const item of items) {
       expect(existsSync(path.join(root, item.root)), item.root).toBe(true);
     }
-    for (const daemon of Object.values(config.daemons)) {
-      expect(existsSync(path.join(root, daemon.root, daemon.entrypoint))).toBe(
-        true,
-      );
+    for (const daemon of Object.values(config.daemons ?? {})) {
+      expect(existsSync(path.join(root, daemon.root, daemon.entrypoint))).toBe(true);
     }
   });
 
@@ -178,21 +125,24 @@ describe("Vercel project configuration (vercel.json)", () => {
     const targets = config.rewrites.map((r) => r.destination.service);
     expect(new Set(targets)).toEqual(new Set(["web"]));
     expect(config.rewrites.at(-1)?.source).toBe("/(.*)");
-    // A worker cannot be the target of a rewrite, and the web app never calls it over HTTP.
+    // The processor is a queue worker: it receives no requests, so it is never a service.
     expect(config.services).not.toHaveProperty("processor");
   });
 
-  it("only binds to services that exist, and the cron reaches an existing route", () => {
+  it("only binds to services that exist, and each cron reaches an existing route", () => {
     for (const service of Object.values(config.services)) {
       for (const binding of service.bindings ?? []) {
         expect(config.services).toHaveProperty(binding.service);
       }
     }
     for (const cron of config.crons ?? []) {
-      expect(
-        existsSync(path.join(root, "apps/web/src/app", cron.path, "route.ts")),
-        cron.path,
-      ).toBe(true);
+      const route = path.join(root, "apps/web/src/app", cron.path, "route.ts");
+      expect(existsSync(route), cron.path).toBe(true);
     }
+  });
+
+  it("builds the processor image from its own folder", () => {
+    expect(existsSync(path.join(root, "apps/processor/Dockerfile"))).toBe(true);
+    expect(existsSync(path.join(root, "infrastructure/docker/processor.Dockerfile"))).toBe(false);
   });
 });
