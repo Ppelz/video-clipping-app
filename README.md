@@ -21,7 +21,7 @@ you cut clips by hand.
 
 ## Personal use
 
-Set `ALLOWED_EMAILS` to restrict the installation to your own address and `BILLING_ENABLED=false` to remove plans and limits. See [docs/personal-deployment.md](docs/personal-deployment.md).
+Set `ALLOWED_EMAILS` to restrict the installation to your own address and `BILLING_ENABLED=false` to remove plans and limits. See [docs/personal-deployment.md](docs/personal-deployment.md). Importing into Vercel: [docs/vercel-import.md](docs/vercel-import.md).
 
 ## Architecture
 
