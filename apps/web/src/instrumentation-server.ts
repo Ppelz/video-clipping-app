@@ -12,6 +12,9 @@ export async function startServer(): Promise<void> {
   } catch (error) {
     // Refuse to run with invalid configuration. Names and reasons only, never values.
     console.error(error instanceof Error ? error.message : error);
+    // Vercel shows an exited process as a blank 500, so there the pages say what is wrong instead
+    // (proxy.ts). Anywhere else, refuse to run.
+    if (process.env.VERCEL) return;
     process.exit(1);
   }
 
@@ -25,6 +28,7 @@ export async function startServer(): Promise<void> {
     }
     if (issues.some((issue) => issue.level === "error")) {
       console.error("[config] Refusing to start with the errors above (APP_ENV=production).");
+      if (process.env.VERCEL) return;
       process.exit(1);
     }
   }

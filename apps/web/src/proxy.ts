@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseConfig } from "@/server/auth/config";
+import { configProblem } from "@/server/config-gate";
 import { buildCsp, hstsHeader, makeNonce } from "@/server/csp";
 
 /**
@@ -8,6 +9,30 @@ import { buildCsp, hstsHeader, makeNonce } from "@/server/csp";
  * the dashboard. Pages and API routes still verify the user themselves.
  */
 export async function proxy(request: NextRequest) {
+  try {
+    // A deployment with a missing or unsafe setting cannot work. Say which one, in the response and
+    // the logs, instead of failing every request with an opaque server error.
+    const problem = configProblem();
+    if (problem) return unavailable(problem);
+    return await handle(request);
+  } catch (error) {
+    console.error(`[proxy] Request failed: ${error instanceof Error ? error.message : error}`);
+    return unavailable(null);
+  }
+}
+
+function unavailable(problem: string | null) {
+  if (problem) console.error(`[config] ${problem}`);
+  const body = problem
+    ? `${problem}\n\nFix these in the Vercel project's environment variables and redeploy.\n`
+    : "The service is temporarily unavailable. The details are in the server logs.\n";
+  return new NextResponse(body, {
+    status: 503,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+async function handle(request: NextRequest) {
   const isProtected = request.nextUrl.pathname.startsWith("/dashboard");
   const config = getSupabaseConfig();
   // Next.js reads the policy from the request to put the nonce on its own scripts.
