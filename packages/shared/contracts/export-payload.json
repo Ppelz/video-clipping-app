@@ -1,0 +1,148 @@
+{
+  "sourceKey": "users/u1/projects/p1/source.mp4",
+  "outputPrefix": "users/u1/projects/p1/exports/e1",
+  "resolution": "1080p",
+  "normalizeAudio": true,
+  "segments": [
+    {
+      "title": "Opening hook",
+      "startMs": 2000,
+      "endMs": 9500,
+      "format": {
+        "aspect": "9:16",
+        "reframe": "smart",
+        "focusX": 0.5,
+        "focusY": 0.5,
+        "captions": {
+          "preset": "highlighted-words",
+          "mode": "highlight",
+          "font": "Inter",
+          "bold": true,
+          "uppercase": false,
+          "sizePct": 5,
+          "color": "#FFFFFF",
+          "highlightColor": "#FFD60A",
+          "backgroundColor": "#000000",
+          "backgroundOpacity": 0,
+          "outlineColor": "#000000",
+          "outlineWidth": 8,
+          "shadowDepth": 5,
+          "position": "bottom",
+          "offsetPct": -6,
+          "wordsPerCaption": 4,
+          "maxCharsPerLine": 22,
+          "timingOffsetMs": 0,
+          "keywords": [
+            "growth"
+          ],
+          "autoKeywords": true,
+          "punctuation": true
+        }
+      },
+      "transcript": [
+        {
+          "startMs": 12000,
+          "endMs": 14500,
+          "text": "Growth is the whole game.",
+          "words": [
+            {
+              "startMs": 12100,
+              "endMs": 12600,
+              "text": "growth"
+            },
+            {
+              "startMs": 12600,
+              "endMs": 12800,
+              "text": "is"
+            },
+            {
+              "startMs": 12800,
+              "endMs": 13000,
+              "text": "the"
+            },
+            {
+              "startMs": 13000,
+              "endMs": 13300,
+              "text": "whole"
+            },
+            {
+              "startMs": 13300,
+              "endMs": 13900,
+              "text": "game"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The payoff",
+      "startMs": 12000,
+      "endMs": 20000,
+      "format": {
+        "aspect": "9:16",
+        "reframe": "smart",
+        "focusX": 0.5,
+        "focusY": 0.5,
+        "captions": {
+          "preset": "highlighted-words",
+          "mode": "highlight",
+          "font": "Inter",
+          "bold": true,
+          "uppercase": false,
+          "sizePct": 5,
+          "color": "#FFFFFF",
+          "highlightColor": "#FFD60A",
+          "backgroundColor": "#000000",
+          "backgroundOpacity": 0,
+          "outlineColor": "#000000",
+          "outlineWidth": 8,
+          "shadowDepth": 5,
+          "position": "bottom",
+          "offsetPct": -6,
+          "wordsPerCaption": 4,
+          "maxCharsPerLine": 22,
+          "timingOffsetMs": 0,
+          "keywords": [
+            "growth"
+          ],
+          "autoKeywords": true,
+          "punctuation": true
+        }
+      },
+      "transcript": [
+        {
+          "startMs": 12000,
+          "endMs": 14500,
+          "text": "Growth is the whole game.",
+          "words": [
+            {
+              "startMs": 12100,
+              "endMs": 12600,
+              "text": "growth"
+            },
+            {
+              "startMs": 12600,
+              "endMs": 12800,
+              "text": "is"
+            },
+            {
+              "startMs": 12800,
+              "endMs": 13000,
+              "text": "the"
+            },
+            {
+              "startMs": 13000,
+              "endMs": 13300,
+              "text": "whole"
+            },
+            {
+              "startMs": 13300,
+              "endMs": 13900,
+              "text": "game"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

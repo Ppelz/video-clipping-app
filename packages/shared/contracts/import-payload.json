@@ -1,0 +1,6 @@
+{
+  "provider": "direct",
+  "url": "https://cdn.example.com/talk.mp4",
+  "keyPrefix": "uploads/u1/p1",
+  "maxBytes": 1048576
+}

@@ -1,0 +1,29 @@
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+apps/web/src/generated/
+
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+.env
+.env.*
+!.env.example
+
+.data/
+*.log
+.DS_Store
+
+# Playwright output
+test-results/
+apps/web/test-results/
+
+# Filled-in production environment files
+infrastructure/env/*.env

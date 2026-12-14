@@ -1,0 +1,216 @@
+# Local development stack. Run `pnpm env:init` first; all secrets come from .env.
+name: clipping
+
+x-database-url: &database-url postgresql://${POSTGRES_USER:-clipping}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-clipping}
+x-redis-url: &redis-url redis://:${REDIS_PASSWORD}@redis:6379
+x-s3: &s3
+  S3_REGION: ${S3_REGION:-garage}
+  S3_BUCKET: ${S3_BUCKET:-clipping-media}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Run pnpm env:init to create .env}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Run pnpm env:init to create .env}
+  S3_FORCE_PATH_STYLE: "true"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clipping}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run pnpm env:init to create .env}
+      POSTGRES_DB: ${POSTGRES_DB:-clipping}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces TCP, which is closed during first-run initialisation.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - /usr/local/etc/redis/redis.conf
+      - --requirepass
+      - ${REDIS_PASSWORD:?Run pnpm env:init to create .env}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Local S3-compatible storage. Replace with R2 or S3 in production.
+  garage:
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Run pnpm env:init to create .env}
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY_ID}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_ACCESS_KEY}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-clipping-media}
+    ports:
+      - "127.0.0.1:${S3_PORT:-3900}:3900"
+    volumes:
+      - ./infrastructure/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  # Sets the bucket's CORS and expiry rules.
+  storage-setup:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: builder
+    command: ["node", "apps/web/scripts/storage-setup.mjs"]
+    environment:
+      <<: *s3
+      S3_ENDPOINT: http://garage:3900
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    depends_on:
+      garage:
+        condition: service_healthy
+
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: builder
+    command: ["pnpm", "--filter", "@clipping/web", "run", "db:deploy"]
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  processor:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/processor.Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *s3
+      S3_ENDPOINT: http://garage:3900
+      REDIS_URL: *redis-url
+      GOOGLE_DRIVE_API_KEY: ${GOOGLE_DRIVE_API_KEY:-}
+      IMPORT_TIMEOUT_SECONDS: ${IMPORT_TIMEOUT_SECONDS:-3600}
+      PROCESSOR_HOST: 0.0.0.0
+      PROCESSOR_PORT: 8000
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      FFPROBE_TIMEOUT_SECONDS: ${FFPROBE_TIMEOUT_SECONDS:-60}
+      FFMPEG_TIMEOUT_SECONDS: ${FFMPEG_TIMEOUT_SECONDS:-300}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RENDER_BASE_TIMEOUT_SECONDS: ${RENDER_BASE_TIMEOUT_SECONDS:-120}
+      RENDER_TIMEOUT_PER_CLIP_SECOND: ${RENDER_TIMEOUT_PER_CLIP_SECOND:-10}
+      RENDER_X264_PRESET: ${RENDER_X264_PRESET:-veryfast}
+      RENDER_CRF: ${RENDER_CRF:-20}
+      CAPTION_FONT_DIRECTORY: ${CAPTION_FONT_DIRECTORY:-/app/fonts}
+      EXPORT_ALLOW_4K: ${EXPORT_ALLOW_4K:-false}
+      TRANSCRIPTION_BASE_URL: ${TRANSCRIPTION_BASE_URL:-}
+      TRANSCRIPTION_API_KEY: ${TRANSCRIPTION_API_KEY:-}
+      TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-}
+      TRANSCRIPTION_CHUNK_SECONDS: ${TRANSCRIPTION_CHUNK_SECONDS:-600}
+      TRANSCRIPTION_COST_PER_HOUR: ${TRANSCRIPTION_COST_PER_HOUR:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_INPUT_COST_PER_MTOK: ${LLM_INPUT_COST_PER_MTOK:-}
+      LLM_OUTPUT_COST_PER_MTOK: ${LLM_OUTPUT_COST_PER_MTOK:-}
+      VISION_ENABLED: ${VISION_ENABLED:-true}
+      VISION_MODEL: ${VISION_MODEL:-}
+      VISION_MAX_FRAMES: ${VISION_MAX_FRAMES:-24}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-600}
+    ports:
+      - "127.0.0.1:${PROCESSOR_PORT:-8000}:8000"
+    stop_grace_period: 30s
+    depends_on:
+      redis:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      REDIS_URL: *redis-url
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      PROCESSOR_URL: http://processor:8000
+      <<: *s3
+      S3_ENDPOINT: http://garage:3900
+      # The browser reaches storage through the published port.
+      S3_PUBLIC_ENDPOINT: http://localhost:${S3_PORT:-3900}
+      UPLOAD_EXPIRY_HOURS: ${UPLOAD_EXPIRY_HOURS:-24}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
+      EXPORT_ALLOW_4K: ${EXPORT_ALLOW_4K:-false}
+      EXPORT_DOWNLOAD_URL_SECONDS: ${EXPORT_DOWNLOAD_URL_SECONDS:-600}
+      EXPORT_RETENTION_DAYS: ${EXPORT_RETENTION_DAYS:-30}
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      PAYSTACK_WEBHOOK_SECRET: ${PAYSTACK_WEBHOOK_SECRET:-}
+      PAYSTACK_BASE_URL: ${PAYSTACK_BASE_URL:-https://api.paystack.co}
+      BILLING_GRACE_DAYS: ${BILLING_GRACE_DAYS:-3}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      AUTH_GOOGLE_ENABLED: ${AUTH_GOOGLE_ENABLED:-false}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      ANALYSIS_AUTO: ${ANALYSIS_AUTO:-true}
+      ANALYSIS_MAX_MINUTES: ${ANALYSIS_MAX_MINUTES:-180}
+      CLIP_MIN_SECONDS: ${CLIP_MIN_SECONDS:-15}
+      CLIP_MAX_SECONDS: ${CLIP_MAX_SECONDS:-90}
+      CLIP_MAX_COUNT: ${CLIP_MAX_COUNT:-10}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  postgres-data:
+  redis-data:
+  garage-meta:
+  garage-data:

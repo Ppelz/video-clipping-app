@@ -1,0 +1,11 @@
+{
+  "queueName": "media-processing",
+  "jobNames": {
+    "import": "video.import",
+    "process": "video.process",
+    "analyze": "video.analyze",
+    "render": "video.render",
+    "export": "video.export"
+  },
+  "heartbeatKeyPrefix": "clipping:processor:heartbeat:"
+}

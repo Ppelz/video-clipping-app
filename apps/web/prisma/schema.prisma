@@ -1,0 +1,649 @@
+// See docs/database.md for relationships, ownership rules and deletion behaviour.
+// CHECK constraints and row level security live in the migration SQL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ProjectStatus {
+  UPLOADING
+  /// Being fetched from a link.
+  IMPORTING
+  PROCESSING
+  READY
+  FAILED
+
+  @@map("project_status")
+}
+
+enum SourceOrigin {
+  UPLOAD
+  URL
+
+  @@map("source_origin")
+}
+
+/// Lifecycle of transcriptions, analyses, exports and processing jobs.
+enum TaskStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+
+  @@map("task_status")
+}
+
+enum JobType {
+  /// PROBE and THUMBNAIL are kept for history from before PROCESS replaced them.
+  PROBE
+  THUMBNAIL
+  IMPORT
+  PROCESS
+  TRANSCRIBE
+  ANALYZE
+  RENDER
+  EXPORT
+
+  @@map("job_type")
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  BUSINESS
+
+  @@map("plan_tier")
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+
+  @@map("payment_status")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+
+  @@map("subscription_status")
+}
+
+enum UsageKind {
+  UPLOAD_BYTES
+  VIDEO_MS
+  TRANSCRIPTION_MS
+  ANALYSIS
+  RENDER_MS
+  CLIP_SUGGESTED
+  RENDER
+  EXPORT
+
+  @@map("usage_kind")
+}
+
+/// Identity mirror of a Supabase Auth user. The id is the Supabase user id.
+model User {
+  id        String   @id @db.Uuid
+  email     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  profile      Profile?
+  subscription Subscription?
+  payments     Payment[]
+  projects     Project[]
+  usageRecords UsageRecord[]
+  aiUsage      AiUsage[]
+
+  @@index([email])
+  @@map("users")
+}
+
+/// User-editable preferences.
+model Profile {
+  userId             String   @id @map("user_id") @db.Uuid
+  displayName        String?  @map("display_name")
+  defaultAspectRatio String   @default("9:16") @map("default_aspect_ratio")
+  defaultCaptions    Boolean  @default(true) @map("default_captions")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model Project {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  title        String
+  status       ProjectStatus @default(UPLOADING)
+  /// Increments on each processing retry so job ids stay unique.
+  attempt      Int           @default(1)
+  errorMessage String?       @map("error_message")
+  /// Machine-readable reason, see INGEST_ERROR_CODES.
+  errorCode    String?       @map("error_code")
+  /// Set when the user deletes the project. It can be restored until purged.
+  deletedAt    DateTime?     @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceVideo  SourceVideo?
+  compositions ClipComposition[]
+  jobs         ProcessingJob[]
+  usageRecords UsageRecord[]
+  aiUsage      AiUsage[]
+
+  @@index([userId, deletedAt, createdAt, id])
+  @@map("projects")
+}
+
+model SourceVideo {
+  id           String       @id @default(uuid()) @db.Uuid
+  projectId    String       @unique @map("project_id") @db.Uuid
+  origin       SourceOrigin @default(UPLOAD)
+  fileName     String       @map("file_name")
+  /// Declared by the client for uploads; known after download for links.
+  sizeBytes    BigInt?      @map("size_bytes")
+  contentType  String?      @map("content_type")
+  /// Where the object is or will be. Only trustworthy once `verifiedAt` is set.
+  storageKey   String?      @map("storage_key")
+  /// The open multipart upload, cleared when it completes.
+  uploadId     String?      @map("upload_id")
+  /// Set when the stored object has been checked.
+  verifiedAt   DateTime?    @map("verified_at") @db.Timestamptz(3)
+  thumbnailKey String?      @map("thumbnail_key")
+  previewKeys  String[]     @default([]) @map("preview_keys")
+  sourceUrl    String?      @map("source_url")
+  provider     String?
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  metadata       VideoMetadata?
+  transcriptions Transcription[]
+  analyses       VideoAnalysis[]
+  suggestedClips SuggestedClip[]
+  clipRenders    ClipRender[]
+
+  @@map("source_videos")
+}
+
+model VideoMetadata {
+  sourceVideoId    String   @id @map("source_video_id") @db.Uuid
+  durationMs       Int      @map("duration_ms")
+  /// Dimensions as displayed, after rotation.
+  width            Int
+  height           Int
+  frameRate        Float?   @map("frame_rate")
+  videoCodec       String   @map("video_codec")
+  audioCodec       String?  @map("audio_codec")
+  container        String?
+  bitRate          Int?     @map("bit_rate")
+  aspectRatio      String?  @map("aspect_ratio")
+  audioSampleRate  Int?     @map("audio_sample_rate")
+  audioChannels    Int?     @map("audio_channels")
+  audioBitRate     Int?     @map("audio_bit_rate")
+  audioStreamCount Int?     @map("audio_stream_count")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sourceVideo SourceVideo @relation(fields: [sourceVideoId], references: [id], onDelete: Cascade)
+
+  @@map("video_metadata")
+}
+
+model Transcription {
+  id            String     @id @default(uuid()) @db.Uuid
+  sourceVideoId String     @map("source_video_id") @db.Uuid
+  status        TaskStatus @default(PENDING)
+  language      String?
+  provider      String?
+  model         String?
+  errorMessage  String?    @map("error_message")
+  /// Of the transcript file, so a rerun does not store the same text twice.
+  contentHash   String?    @map("content_hash")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sourceVideo SourceVideo         @relation(fields: [sourceVideoId], references: [id], onDelete: Cascade)
+  segments    TranscriptSegment[]
+  analyses    VideoAnalysis[]
+
+  @@index([sourceVideoId, createdAt])
+  @@map("transcriptions")
+}
+
+model TranscriptSegment {
+  id              String   @id @default(uuid()) @db.Uuid
+  transcriptionId String   @map("transcription_id") @db.Uuid
+  position        Int
+  startMs         Int      @map("start_ms")
+  endMs           Int      @map("end_ms")
+  text            String
+  speaker         String?
+  confidence      Float?
+  /// Word timings as [{startMs, endMs, text, confidence}], when the provider gives them.
+  words           Json?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  transcription Transcription @relation(fields: [transcriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([transcriptionId, position])
+  @@map("transcript_segments")
+}
+
+model VideoAnalysis {
+  id                 String     @id @default(uuid()) @db.Uuid
+  sourceVideoId      String     @map("source_video_id") @db.Uuid
+  transcriptionId    String?    @map("transcription_id") @db.Uuid
+  status             TaskStatus @default(PENDING)
+  provider           String?
+  model              String?
+  errorMessage       String?    @map("error_message")
+  errorCode          String?    @map("error_code")
+  /// What was asked for: clip length limits and count.
+  options            Json?
+  /// Set for a "fresh" run; later runs reuse that run's cached answers.
+  runId              String?    @map("run_id")
+  stage              String?
+  progress           Int        @default(0)
+  notice             String?
+  language           String?
+  transcriptionModel String?    @map("transcription_model")
+  visionModel        String?    @map("vision_model")
+  visionFailed       Boolean    @default(false) @map("vision_failed")
+  visual             Json?
+  rejected           Json?
+  promptVersions     Json?      @map("prompt_versions")
+  scoringVersion     String?    @map("scoring_version")
+  completedAt        DateTime?  @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sourceVideo   SourceVideo     @relation(fields: [sourceVideoId], references: [id], onDelete: Cascade)
+  transcription Transcription?  @relation(fields: [transcriptionId], references: [id], onDelete: SetNull)
+  suggestions   SuggestedClip[]
+  aiUsage       AiUsage[]
+
+  @@index([sourceVideoId, createdAt])
+  @@index([transcriptionId])
+  @@map("video_analyses")
+}
+
+model SuggestedClip {
+  id            String   @id @default(uuid()) @db.Uuid
+  analysisId    String   @map("analysis_id") @db.Uuid
+  sourceVideoId String   @map("source_video_id") @db.Uuid
+  rank          Int
+  title         String
+  startMs       Int      @map("start_ms")
+  endMs         Int      @map("end_ms")
+  score         Float?
+  hook          String?
+  reason        String?
+  category      String?
+  openingText   String?  @map("opening_text")
+  transcript    String?
+  /// Ratings out of 10 per criterion; see docs/analysis.md.
+  scores        Json?
+  contextNote   String?  @map("context_note")
+  overlapsRank  Int?     @map("overlaps_rank")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  analysis    VideoAnalysis   @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  sourceVideo SourceVideo     @relation(fields: [sourceVideoId], references: [id], onDelete: Cascade)
+  selections  ClipSelection[]
+  renders     ClipRender[]
+
+  @@unique([analysisId, rank])
+  @@index([sourceVideoId])
+  @@map("suggested_clips")
+}
+
+/// An ordered set of clips that exports as one result.
+model ClipComposition {
+  id               String    @id @default(uuid()) @db.Uuid
+  projectId        String    @map("project_id") @db.Uuid
+  title            String
+  /// Increments on every change, to reject saves from a stale editor.
+  version          Int       @default(0)
+  exportResolution String    @default("1080p") @map("export_resolution")
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  selections ClipSelection[]
+  exports    Export[]
+
+  @@index([projectId, deletedAt, createdAt])
+  @@map("clip_compositions")
+}
+
+/// One clip placed in a composition, with its own trim and styling.
+model ClipSelection {
+  id              String   @id @default(uuid()) @db.Uuid
+  compositionId   String   @map("composition_id") @db.Uuid
+  suggestedClipId String?  @map("suggested_clip_id") @db.Uuid
+  title           String
+  startMs         Int      @map("start_ms")
+  endMs           Int      @map("end_ms")
+  position        Int
+  aspectRatio     String   @map("aspect_ratio")
+  captionsEnabled Boolean  @map("captions_enabled")
+  captionStyle    String   @map("caption_style")
+  captionPosition String   @map("caption_position")
+  /// Full caption settings once customised; null means the preset named by captionStyle.
+  captionSettings Json?    @map("caption_settings")
+  /// How the picture is fitted to the aspect ratio; null means smart reframing.
+  framing         Json?
+  selected        Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  composition   ClipComposition @relation(fields: [compositionId], references: [id], onDelete: Cascade)
+  suggestedClip SuggestedClip?  @relation(fields: [suggestedClipId], references: [id], onDelete: SetNull)
+  renders       ClipRender[]
+
+  @@index([compositionId, position])
+  @@index([suggestedClipId])
+  @@map("clip_selections")
+}
+
+/// One finished file made from a composition: the chosen clips joined into one video, or a single
+/// clip. "Separate" requests create one export per clip, tied together by `batchId`.
+model Export {
+  id                 String     @id @default(uuid()) @db.Uuid
+  compositionId      String     @map("composition_id") @db.Uuid
+  title              String     @default("Export")
+  /// "combined" or "separate" (see shared/export.ts).
+  mode               String     @default("combined")
+  batchId            String?    @map("batch_id") @db.Uuid
+  status             TaskStatus @default(PENDING)
+  /// The ceiling asked for ("720p", "1080p" or "2160p").
+  resolution         String
+  compositionVersion Int        @map("composition_version")
+  /// What was asked for (shared exportSettingsSchema), kept as asked.
+  settings           Json?
+  /// Digest of the clips and settings: the same request is never rendered twice at once.
+  requestHash        String     @default("") @map("request_hash")
+  /// The clips as they were when the export was requested: [{id, title, startMs, endMs, format}].
+  clips              Json?
+  stage              String?
+  progress           Int        @default(0)
+  /// The clip being rendered (1 based) and the number of clips.
+  segment            Int?
+  segments           Int?
+  /// Incremented by each retry; part of the queue job id.
+  attempt            Int        @default(1)
+  storageKey         String?    @map("storage_key")
+  thumbnailKey       String?    @map("thumbnail_key")
+  sizeBytes          BigInt?    @map("size_bytes")
+  durationMs         Int?       @map("duration_ms")
+  width              Int?
+  height             Int?
+  videoCodec         String?    @map("video_codec")
+  audioCodec         String?    @map("audio_codec")
+  audioNormalized    Boolean?   @map("audio_normalized")
+  errorCode          String?    @map("error_code")
+  errorMessage       String?    @map("error_message")
+  /// Processing log: [{at, level, message}].
+  log                Json?
+  /// What was cut for each clip once finished: [{startMs, endMs, durationMs, captionCues, framing}].
+  result             Json?
+  /// When the finished file is removed from storage. The record stays as history.
+  expiresAt          DateTime?  @map("expires_at") @db.Timestamptz(3)
+  filesRemovedAt     DateTime?  @map("files_removed_at") @db.Timestamptz(3)
+  lastDownloadedAt   DateTime?  @map("last_downloaded_at") @db.Timestamptz(3)
+  downloadCount      Int        @default(0) @map("download_count")
+  startedAt          DateTime?  @map("started_at") @db.Timestamptz(3)
+  completedAt        DateTime?  @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  composition ClipComposition @relation(fields: [compositionId], references: [id], onDelete: Cascade)
+
+  @@index([compositionId, createdAt])
+  @@index([status, updatedAt])
+  @@index([status, expiresAt])
+  @@index([batchId])
+  @@map("exports")
+}
+
+/// One clip cut from the source video: its own file, thumbnail, status and processing log.
+/// The times are a snapshot of what was asked for; editing the clip later does not change them.
+model ClipRender {
+  id              String     @id @default(uuid()) @db.Uuid
+  sourceVideoId   String     @map("source_video_id") @db.Uuid
+  suggestedClipId String?    @map("suggested_clip_id") @db.Uuid
+  clipSelectionId String?    @map("clip_selection_id") @db.Uuid
+  title           String
+  startMs         Int        @map("start_ms")
+  endMs           Int        @map("end_ms")
+  /// "source", "1080p", "720p" or "480p": a ceiling on height, never an upscale.
+  resolution      String
+  normalizeAudio  Boolean    @map("normalize_audio")
+  /// The length ceiling asked for in seconds, if any. Informational.
+  preset          Int?
+  /// Why a preset did or did not change the length.
+  fitNote         String?    @map("fit_note")
+  /// Aspect ratio, reframing and captions this file was made with (see shared/format.ts).
+  format          Json?
+  /// "plain" for the original shape with no captions, otherwise a digest of the format.
+  formatHash      String     @default("plain") @map("format_hash")
+  /// A short sample made in the editor. Hidden from the list and removed automatically.
+  preview         Boolean    @default(false)
+  /// Caption lines burned in, and how the picture was fitted; known once rendered.
+  captionCues     Int?       @map("caption_cues")
+  framingUsed     String?    @map("framing_used")
+  status          TaskStatus @default(PENDING)
+  stage           String?
+  progress        Int        @default(0)
+  /// Incremented by each retry; part of the queue job id.
+  attempt         Int        @default(1)
+  storageKey      String?    @map("storage_key")
+  thumbnailKey    String?    @map("thumbnail_key")
+  sizeBytes       BigInt?    @map("size_bytes")
+  durationMs      Int?       @map("duration_ms")
+  width           Int?
+  height          Int?
+  videoCodec      String?    @map("video_codec")
+  audioCodec      String?    @map("audio_codec")
+  audioNormalized Boolean?   @map("audio_normalized")
+  errorCode       String?    @map("error_code")
+  errorMessage    String?    @map("error_message")
+  /// Processing log entries from the processor: [{at, level, message}].
+  log             Json?
+  completedAt     DateTime?  @map("completed_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sourceVideo   SourceVideo    @relation(fields: [sourceVideoId], references: [id], onDelete: Cascade)
+  suggestedClip SuggestedClip? @relation(fields: [suggestedClipId], references: [id], onDelete: SetNull)
+  clipSelection ClipSelection? @relation(fields: [clipSelectionId], references: [id], onDelete: SetNull)
+
+  @@index([sourceVideoId, createdAt])
+  @@index([status])
+  @@index([preview, createdAt])
+  @@index([suggestedClipId])
+  @@index([clipSelectionId])
+  @@map("clip_renders")
+}
+
+/// Durable record of a queued job. Redis holds the live job and expires it.
+model ProcessingJob {
+  id           String     @id @default(uuid()) @db.Uuid
+  projectId    String     @map("project_id") @db.Uuid
+  type         JobType
+  status       TaskStatus @default(PENDING)
+  queueJobId   String     @unique @map("queue_job_id")
+  errorMessage String?    @map("error_message")
+  finishedAt   DateTime?  @map("finished_at") @db.Timestamptz(3)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([status])
+  @@map("processing_jobs")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid()) @db.Uuid
+  userId                 String             @unique @map("user_id") @db.Uuid
+  plan                   PlanTier           @default(FREE)
+  status                 SubscriptionStatus @default(ACTIVE)
+  provider               String?
+  providerCustomerId     String?            @map("provider_customer_id")
+  providerSubscriptionId String?            @unique @map("provider_subscription_id")
+  /// Needed by the provider to cancel or resume the subscription. Server side only.
+  providerEmailToken     String?            @map("provider_email_token")
+  /// A reusable card or direct debit authorization, used to start a downgraded plan.
+  authorizationCode      String?            @map("authorization_code")
+  currentPeriodStart     DateTime?          @map("current_period_start") @db.Timestamptz(3)
+  currentPeriodEnd       DateTime?          @map("current_period_end") @db.Timestamptz(3)
+  /// Cancelled: access continues until the period ends, then the account is free.
+  cancelAtPeriodEnd      Boolean            @default(false) @map("cancel_at_period_end")
+  /// A downgrade booked for the end of the period, and the subscription that will carry it.
+  pendingPlan            PlanTier?          @map("pending_plan")
+  pendingSubscriptionId  String?            @map("pending_subscription_id")
+  pendingEmailToken      String?            @map("pending_email_token")
+  /// An upgrade replaces a subscription: the old one is cancelled once the new one is paid.
+  supersededSubscriptionId String?          @map("superseded_subscription_id")
+  supersededEmailToken   String?            @map("superseded_email_token")
+  lastPaymentFailedAt    DateTime?          @map("last_payment_failed_at") @db.Timestamptz(3)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([pendingSubscriptionId])
+  @@index([supersededSubscriptionId])
+  @@map("subscriptions")
+}
+
+/// A plan and what it allows. Edit the rows to change prices and limits (docs/billing.md).
+model Plan {
+  tier             PlanTier @id
+  name             String
+  description      String   @default("")
+  /// In the smallest unit of the currency (kobo for NGN).
+  priceMinor       Int      @map("price_minor")
+  currency         String   @default("NGN")
+  interval         String   @default("monthly")
+  /// The matching plan at the payment provider. Set by `pnpm billing:sync-plans`.
+  paystackPlanCode String?  @unique @map("paystack_plan_code")
+  /// Checked by planLimitsSchema (packages/shared/src/billing.ts) every time it is read.
+  limits           Json
+  sortOrder        Int      @default(0) @map("sort_order")
+  active           Boolean  @default(true)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("plans")
+}
+
+/// One attempt to pay, or one charge the provider made. Append only.
+model Payment {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @map("user_id") @db.Uuid
+  /// Ours for a checkout, the provider's for a renewal.
+  reference             String        @unique
+  plan                  PlanTier
+  /// "checkout" or "renewal".
+  kind                  String
+  status                PaymentStatus @default(PENDING)
+  amountMinor           Int           @map("amount_minor")
+  currency              String
+  channel               String?
+  failureReason         String?       @map("failure_reason")
+  providerTransactionId String?       @map("provider_transaction_id")
+  paidAt                DateTime?     @map("paid_at") @db.Timestamptz(3)
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+/// Every webhook received, kept so a repeated delivery is recognised and nothing is lost.
+model BillingEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  provider    String
+  /// A digest of the raw body: the provider repeats a delivery byte for byte.
+  eventKey    String    @unique @map("event_key")
+  type        String
+  payload     Json
+  /// "applied", "ignored" or "failed".
+  outcome     String?
+  error       String?
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+
+  @@index([receivedAt])
+  @@map("billing_events")
+}
+
+/// Append-only ledger. Survives project deletion so totals stay honest.
+model UsageRecord {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  projectId      String?   @map("project_id") @db.Uuid
+  kind           UsageKind
+  quantity       BigInt
+  /// Stops a retried operation from being counted twice.
+  idempotencyKey String    @unique @map("idempotency_key")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, kind, createdAt])
+  @@index([projectId])
+  @@map("usage_records")
+}
+
+/// One paid call to a model provider. Append only; survives project deletion.
+model AiUsage {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  projectId      String?  @map("project_id") @db.Uuid
+  analysisId     String?  @map("analysis_id") @db.Uuid
+  operation      String
+  provider       String
+  model          String
+  audioMs        Int?     @map("audio_ms")
+  inputTokens    Int?     @map("input_tokens")
+  outputTokens   Int?     @map("output_tokens")
+  /// Estimated from configured prices; null when no price is configured.
+  costUsd        Decimal? @map("cost_usd") @db.Decimal(12, 6)
+  /// A cached answer listed again by a retry or rerun is not counted twice.
+  idempotencyKey String   @unique @map("idempotency_key")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project  Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  analysis VideoAnalysis? @relation(fields: [analysisId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([projectId])
+  @@index([analysisId])
+  @@map("ai_usage")
+}

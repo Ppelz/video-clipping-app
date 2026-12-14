@@ -1,0 +1,75 @@
+# Checks that run on every push and pull request. The Docker job is the first place the
+# production images are built and started, because the development sandbox cannot pull base images.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the web image
+        run: docker build -f infrastructure/docker/web.Dockerfile --target runner -t clipping-web:ci .
+      - name: Build the migration image
+        run: docker build -f infrastructure/docker/web.Dockerfile --target migrate -t clipping-web-migrate:ci .
+      - name: Build the processor image
+        run: docker build -f infrastructure/docker/processor.Dockerfile -t clipping-processor:ci .
+      - name: Processor has FFmpeg, OpenCV and runs as a non-root user
+        run: |
+          docker run --rm --entrypoint ffmpeg clipping-processor:ci -version | head -1
+          docker run --rm --entrypoint ffprobe clipping-processor:ci -version | head -1
+          docker run --rm --entrypoint python clipping-processor:ci -c "import cv2, fastapi, bullmq; print('imports ok')"
+          test "$(docker run --rm --entrypoint id clipping-processor:ci -u)" = "1000"
+      - name: Processor validates its environment and answers its liveness check
+        run: |
+          env_args="-e REDIS_URL=redis://127.0.0.1:6379 -e S3_ENDPOINT=https://storage.example.com -e S3_BUCKET=media -e S3_ACCESS_KEY_ID=k -e S3_SECRET_ACCESS_KEY=s"
+          docker run --rm $env_args clipping-processor:ci python -m processor --check
+          docker run -d --name processor $env_args clipping-processor:ci
+          for i in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' processor)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs processor
+          exit 1
+      - name: Web answers its liveness check
+        run: |
+          docker run -d --name web -p 3000:3000 \
+            -e DATABASE_URL=postgresql://u:p@127.0.0.1:5432/db -e REDIS_URL=redis://127.0.0.1:6379 \
+            -e APP_URL=http://localhost:3000 -e S3_ENDPOINT=http://127.0.0.1:9000 -e S3_BUCKET=media \
+            -e S3_ACCESS_KEY_ID=k -e S3_SECRET_ACCESS_KEY=s -e APP_ENV=development \
+            clipping-web:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3000/api/health && exit 0
+            sleep 2
+          done
+          docker logs web
+          exit 1
+      - name: Production compose file is valid
+        run: |
+          cp infrastructure/env/processor.env.example infrastructure/env/processor.env
+          cp infrastructure/env/web.env.example infrastructure/env/web.env
+          docker compose -f compose.production.yaml --profile web --profile tools config --quiet

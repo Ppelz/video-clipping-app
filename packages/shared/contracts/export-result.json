@@ -1,0 +1,35 @@
+{
+  "videoKey": "users/u1/projects/p1/exports/e1/export.mp4",
+  "thumbnailKey": "users/u1/projects/p1/exports/e1/thumbnail.jpg",
+  "sizeBytes": 4200000,
+  "thumbnailBytes": 38000,
+  "durationMs": 15500,
+  "width": 1080,
+  "height": 1920,
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "audioNormalized": true,
+  "segments": [
+    {
+      "startMs": 2000,
+      "endMs": 9500,
+      "durationMs": 7500,
+      "captionCues": 4,
+      "framing": "tracked"
+    },
+    {
+      "startMs": 12000,
+      "endMs": 20000,
+      "durationMs": 8000,
+      "captionCues": 0,
+      "framing": "center"
+    }
+  ],
+  "log": [
+    {
+      "at": "2026-12-06T17:00:00.000Z",
+      "level": "info",
+      "message": "Started"
+    }
+  ]
+}

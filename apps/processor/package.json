@@ -1,0 +1,14 @@
+{
+  "name": "@clipping/processor",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "sync": "uv sync --locked",
+    "dev": "uv run python -m processor --reload",
+    "start": "uv run python -m processor",
+    "lint": "uv run ruff check . && uv run ruff format --check .",
+    "typecheck": "uv run mypy",
+    "test": "uv run pytest -q",
+    "build": "uv build --wheel"
+  }
+}

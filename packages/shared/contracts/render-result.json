@@ -1,0 +1,23 @@
+{
+  "videoKey": "uploads/u/p/clips/c1/clip.mp4",
+  "thumbnailKey": "uploads/u/p/clips/c1/thumbnail.jpg",
+  "sizeBytes": 4123456,
+  "thumbnailBytes": 18234,
+  "durationMs": 28700,
+  "width": 1280,
+  "height": 720,
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "startMs": 12500,
+  "endMs": 41200,
+  "audioNormalized": true,
+  "log": [
+    {
+      "at": "2026-12-06T17:00:00.000Z",
+      "level": "info",
+      "message": "Started"
+    }
+  ],
+  "captionCues": 3,
+  "framing": "tracked"
+}

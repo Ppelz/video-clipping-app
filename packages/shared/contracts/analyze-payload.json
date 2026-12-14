@@ -1,0 +1,10 @@
+{
+  "sourceKey": "uploads/u/p/a.mp4",
+  "analysisPrefix": "uploads/u/p/analysis",
+  "options": {
+    "minClipSeconds": 15,
+    "maxClipSeconds": 90,
+    "maxClips": 10
+  },
+  "freshId": null
+}

@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Packages allowed to run install scripts (pnpm blocks all others by default).
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - esbuild
+  - msgpackr-extract
+  - prisma
+  - sharp
+  - unrs-resolver
+
+overrides:
+  # GHSA-7589-6fvf-x4pw: Prisma's CLI config loader pins a vulnerable version.
+  # Remove once @prisma/config depends on 3.22.1 or later.
+  "effect@<3.22.1": ^3.22.1

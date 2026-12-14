@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // DOM only for `URL`, which exists in every runtime that imports this package.
+  "compilerOptions": { "lib": ["ES2022", "DOM"] },
+  "include": ["src", "test"]
+}

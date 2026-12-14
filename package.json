@@ -1,0 +1,30 @@
+{
+  "name": "clipping-saas",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "env:init": "node scripts/init-env.mjs",
+    "bootstrap": "pnpm env:init && pnpm install && pnpm processor:sync && pnpm db:generate",
+    "processor:sync": "pnpm --filter @clipping/processor run sync",
+    "db:generate": "pnpm --filter @clipping/web run db:generate",
+    "db:migrate": "pnpm --filter @clipping/web run db:migrate",
+    "db:deploy": "pnpm --filter @clipping/web run db:deploy",
+    "infra:up": "docker compose up -d --wait postgres redis garage",
+    "storage:setup": "pnpm --filter @clipping/web run storage:setup",
+    "billing:sync-plans": "pnpm --filter @clipping/web run billing:sync-plans",
+    "infra:down": "docker compose down",
+    "dev": "pnpm --parallel --filter @clipping/web --filter @clipping/processor run dev",
+    "build": "pnpm -r run build",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "smoke": "pnpm --filter @clipping/web run smoke",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "storage:orphans": "pnpm --filter @clipping/web run storage:orphans",
+    "env:check-production": "node --experimental-strip-types --no-warnings scripts/check-production-env.mjs"
+  }
+}

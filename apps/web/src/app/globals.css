@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/* Graphite surfaces with an amber taken from timeline in/out markers. Dark only. */
+:root {
+  color-scheme: dark;
+  --background: #121316;
+  --surface: #191b1f;
+  --raised: #212429;
+  --border: #2a2e35;
+  --input: #3a3f48;
+  --foreground: #ebedf0;
+  --muted-foreground: #9aa0aa;
+  --primary: #f2b544;
+  --primary-hover: #f7c565;
+  --primary-foreground: #1d1503;
+  --playhead: #7ab2ff;
+  --success: #63c595;
+  --destructive: #f2777a;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-playhead: var(--playhead);
+  --color-success: var(--success);
+  --color-destructive: var(--destructive);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--playhead);
+    outline-offset: 2px;
+  }
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

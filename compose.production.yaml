@@ -1,0 +1,108 @@
+# Production services for a Docker host. Managed PostgreSQL, Redis and R2/S3 are NOT here: they are
+# external, and their addresses are in the env files.
+#
+#   cp infrastructure/env/processor.env.example infrastructure/env/processor.env   # then fill in
+#   docker compose -f compose.production.yaml build
+#   docker compose -f compose.production.yaml up -d                 # the processor (worker host)
+#   docker compose -f compose.production.yaml --profile tools run --rm migrate
+#   docker compose -f compose.production.yaml --profile web up -d   # web too, if not on Vercel
+#
+# Full steps: docs/deployment.md and docs/worker-setup.md.
+name: clipping-production
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  processor:
+    image: ${REGISTRY:-clipping}/processor:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/processor.Dockerfile
+      args:
+        APP_RELEASE: ${IMAGE_TAG:-local}
+    env_file: infrastructure/env/processor.env
+    # Restarts after a crash or a host reboot; not after `docker compose stop`.
+    restart: unless-stopped
+    # Longer than SHUTDOWN_GRACE_SECONDS, so the worker can drain before Docker kills it.
+    stop_grace_period: 120s
+    init: true
+    # Nothing is published: the processor takes work from Redis and is reached by no one.
+    # Uncomment only if a monitor must read /health from another machine, and firewall it.
+    # ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - scratch:/scratch
+    deploy:
+      resources:
+        limits:
+          cpus: "${PROCESSOR_CPUS:-2}"
+          memory: ${PROCESSOR_MEMORY:-4g}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
+  # Only when the web app runs on this host instead of Vercel. Put a TLS-terminating reverse
+  # proxy (Caddy, nginx, a cloud load balancer) in front, and set TRUST_PROXY=true.
+  web:
+    profiles: [web]
+    image: ${REGISTRY:-clipping}/web:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: runner
+      args:
+        APP_RELEASE: ${IMAGE_TAG:-local}
+    env_file: infrastructure/env/web.env
+    restart: unless-stopped
+    stop_grace_period: 30s
+    init: true
+    ports:
+      - "127.0.0.1:3000:3000"
+    deploy:
+      resources:
+        limits:
+          cpus: "${WEB_CPUS:-1}"
+          memory: ${WEB_MEMORY:-1g}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
+  # One-off jobs: `docker compose --profile tools run --rm <name>`.
+  migrate:
+    profiles: [tools]
+    image: ${REGISTRY:-clipping}/web-migrate:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: migrate
+    env_file: infrastructure/env/web.env
+    logging: *logging
+
+  storage-setup:
+    profiles: [tools]
+    image: ${REGISTRY:-clipping}/web-migrate:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: migrate
+    command: ["node", "apps/web/scripts/storage-setup.mjs"]
+    env_file: infrastructure/env/web.env
+    logging: *logging
+
+volumes:
+  scratch:

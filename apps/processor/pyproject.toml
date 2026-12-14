@@ -1,0 +1,64 @@
+[project]
+name = "clipping-processor"
+version = "0.1.0"
+description = "Video processing service: FFmpeg/FFprobe tasks consumed from BullMQ"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.44.19",
+    # BullMQ's Python and Node libraries share Lua scripts; upgrade them together.
+    "bullmq==3.7.0",
+    "fastapi",
+    "httpx2>=2.17.1",
+    "opencv-python-headless>=4.10,<5",
+    "pydantic",
+    "pydantic-settings",
+    "redis",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+ "mypy",
+ "pytest",
+ "pytest-asyncio",
+ "ruff",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/processor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF"]
+# ASYNC109: timeouts are explicit parameters by design. ASYNC240: metadata calls on local disk.
+ignore = ["ASYNC109", "ASYNC240"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S603", "S607"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "bullmq.*"
+ignore_missing_imports = true
+follow_untyped_imports = true
+
+[[tool.mypy.overrides]]
+# boto3 ships without type information; storage.py is the only caller.
+module = ["boto3", "boto3.*", "botocore.*"]
+ignore_missing_imports = true

@@ -1,0 +1,17 @@
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/src/generated
+**/*.tsbuildinfo
+.git
+.data
+.env
+.env.*
+**/.env
+**/.env.*
+**/test-results
+*.zip

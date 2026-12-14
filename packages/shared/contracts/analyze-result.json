@@ -1,0 +1,70 @@
+{
+  "notice": null,
+  "transcriptKey": "uploads/u/p/analysis/transcript.json",
+  "language": "english",
+  "clips": [
+    {
+      "rank": 1,
+      "title": "Sell before you build",
+      "hook": "Opens with a question",
+      "startTime": 125.4,
+      "endTime": 178.2,
+      "duration": 52.8,
+      "transcript": "Why do most products fail?",
+      "category": "Educational",
+      "engagementScore": 92,
+      "reason": "A clear lesson with a payoff.",
+      "openingText": "Why products fail",
+      "scores": {
+        "hook": 9,
+        "emotion": 6,
+        "information": 9,
+        "story": 8,
+        "standalone": 9,
+        "retention": 8,
+        "visual": null
+      },
+      "contextNote": null,
+      "overlapsRank": null
+    }
+  ],
+  "rejected": {
+    "tooShort": 1,
+    "tooLong": 0,
+    "duplicate": 2,
+    "invalid": 0
+  },
+  "visual": [
+    {
+      "time": 3.5,
+      "description": "A slide.",
+      "onScreenText": "Lesson 1",
+      "interest": 4,
+      "sceneChange": true,
+      "speakerChange": false
+    }
+  ],
+  "visionFailed": false,
+  "models": {
+    "transcription": "w",
+    "llm": "m",
+    "vision": null
+  },
+  "promptVersions": {
+    "visual": "v1",
+    "moments": "v1"
+  },
+  "scoringVersion": "1",
+  "usage": [
+    {
+      "id": "chunk-abc",
+      "operation": "transcription",
+      "provider": "openai-compatible",
+      "model": "w",
+      "audioSeconds": 600.0,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costUsd": 0.00667
+    }
+  ]
+}
