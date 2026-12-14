@@ -101,8 +101,8 @@ services:
 
   processor:
     build:
-      context: .
-      dockerfile: infrastructure/docker/processor.Dockerfile
+      context: apps/processor
+      dockerfile: Dockerfile
     restart: unless-stopped
     environment:
       <<: *s3

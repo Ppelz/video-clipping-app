@@ -20,8 +20,8 @@ services:
   processor:
     image: ${REGISTRY:-clipping}/processor:${IMAGE_TAG:-local}
     build:
-      context: .
-      dockerfile: infrastructure/docker/processor.Dockerfile
+      context: apps/processor
+      dockerfile: Dockerfile
       args:
         APP_RELEASE: ${IMAGE_TAG:-local}
     env_file: infrastructure/env/processor.env

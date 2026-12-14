@@ -297,7 +297,7 @@ Guides: [deployment](docs/deployment.md), [environment variables](docs/environme
 [database](docs/database-setup.md), [worker](docs/worker-setup.md), [storage](docs/storage-setup.md),
 [troubleshooting](docs/troubleshooting.md). Images: `infrastructure/docker/`. Production services:
 `compose.production.yaml`. Env templates: `infrastructure/env/`. Backups: `infrastructure/backup/`.
-Vercel: `apps/web/vercel.json`. CI (including building both images): `.github/workflows/ci.yml`.
+Vercel (web service, processor daemon, cron): `vercel.json` at the repository root. CI (including building both images): `.github/workflows/ci.yml`.
 
 ## Troubleshooting
 

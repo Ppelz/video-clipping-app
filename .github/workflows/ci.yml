@@ -37,7 +37,7 @@ jobs:
       - name: Build the migration image
         run: docker build -f infrastructure/docker/web.Dockerfile --target migrate -t clipping-web-migrate:ci .
       - name: Build the processor image
-        run: docker build -f infrastructure/docker/processor.Dockerfile -t clipping-processor:ci .
+        run: docker build -t clipping-processor:ci apps/processor
       - name: Processor has FFmpeg, OpenCV and runs as a non-root user
         run: |
           docker run --rm --entrypoint ffmpeg clipping-processor:ci -version | head -1

@@ -81,7 +81,7 @@ turn it off for the production domain, or the webhook will fail at Vercel's door
 | `prisma migrate deploy` hangs | Another migration is running (advisory lock) or you are behind a transaction pooler | Wait or stop the other run; use `DIRECT_DATABASE_URL` |
 | Migration fails midway | Provider limits, permissions, or a data conflict | Read the error; restore from backup if the database is half-changed; migrations are not rolled back automatically |
 | `Can't reach database server` from the migrate job | Network allow-list, TLS parameter, wrong host | Run from a machine on the allow-list; add `sslmode=require` |
-| Vercel build fails at `prisma generate` | Missing engine download access or wrong root directory | Root directory must be `apps/web` with "Include source files outside of the Root Directory" on |
+| Vercel build fails at `prisma generate` | Missing engine download access or wrong root directory | Leave the project's Root Directory at the repository root and let the root `vercel.json` define the `web` service (the app needs `packages/shared`) |
 | `docker build` fails | See the CI log; first builds of these images happen on the CI runner | Fix the Dockerfile step named in the error |
 
 ## Backups

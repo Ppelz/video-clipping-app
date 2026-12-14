@@ -58,7 +58,7 @@ Running it for yourself only? See [personal-deployment.md](personal-deployment.m
 
 ## Web app on Vercel
 
-1. Import the repository. **Root Directory: `apps/web`**, and enable **Include source files outside of the Root Directory** (the app uses `packages/shared`). `apps/web/vercel.json` sets the install and build commands and the cron.
+1. Import the repository with the **Root Directory left at the repository root**. The root `vercel.json` declares the project as [Vercel Services](https://vercel.com/docs/services): a `web` service (`apps/web`, Next.js, with its install and build commands), a catch-all rewrite that makes `web` the only public surface, the maintenance cron, and the `processor` daemon (below). The app uses `packages/shared`, which sits outside `apps/web`, so building from the repository root is what makes it available.
 2. Add the variables from `infrastructure/env/web.env.example` (Production scope). Required in addition to the basics on Vercel: `TRUST_PROXY=true`, `MAINTENANCE_IN_PROCESS=false`, `CRON_SECRET`, `DATABASE_POOL_MAX=3` (or the number your database allows divided by expected concurrent instances), `PROCESSOR_URL` empty.
 3. Check them first: `pnpm env:check-production <file>` on a copy of those values.
 4. Deploy. Migrations are **not** run by the build; run them separately (step 2 above) before promoting a release that needs them.
@@ -67,6 +67,16 @@ Running it for yourself only? See [personal-deployment.md](personal-deployment.m
    Without frequent calls, unfinished uploads, expired exports and billing renewals are processed late, and stuck projects advance only when somebody opens them. Overlapping calls are harmless (a Redis lock admits one).
 6. Function limits: uploads go straight to storage, so request size limits do not apply to video. The maintenance route asks for 60 s (`maxDuration`, the largest value every plan allows); it works in batches, so the next call continues what is left.
 7. Node: `apps/web/package.json` pins `engines.node` to `22.x`, which is the version the app is tested on.
+
+### Processor on Vercel (daemon, optional)
+
+The processor is a queue worker, so it is declared under `daemons` (not `services`, which only run request handlers) in the root `vercel.json`. Vercel builds `apps/processor/Dockerfile` (build context `apps/processor`), keeps `instances` copies running, restarts any that exit or fail the `/health` liveness probe, and sends `SIGTERM` on every rollout (the worker then hands back or finishes its job; `terminationGracePeriodSeconds` is 120 and must stay above `SHUTDOWN_GRACE_SECONDS`).
+
+- There is **no binding** between the two: the web app does not call the processor. They meet through Redis (jobs, and the processor's heartbeat). Leave `PROCESSOR_URL` empty.
+- A daemon receives the **project's** environment variables, so add `infrastructure/env/processor.env.example`'s variables to the same Vercel project (`REDIS_URL` and `S3_*` are shared with the web app).
+- Daemons run in **production deployments only** (not previews), have no persistent disk (`/scratch` is ephemeral, so size videos accordingly), and are in public beta.
+- **Hobby plan:** 5 Active CPU-hours and 420 GB-hours of Provisioned Memory per month for the whole team. One 2 GiB instance running all month uses about 1,440 GB-hours, so Hobby stops the daemon after about 9 days (1 GiB: about 17 days). Set `instances` to `{ "iad1": 0 }` to switch it off, or run the processor on your own machine instead ([worker-setup.md](worker-setup.md)) and delete the `daemons` block. Pro bills usage and allows 4 and 8 GiB instances.
+- Pick the region (`iad1` is a placeholder) close to your database, Redis and bucket.
 
 ### Web app in a container instead
 
